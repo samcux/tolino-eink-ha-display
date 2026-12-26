@@ -1,0 +1,22 @@
+# Secrets & local config
+.env
+config.yaml
+*.keystore
+
+# Generated outputs & caches
+output/
+*.png
+!docs/images/*.png
+!3d-stand/preview_*.png
+*_cache.json
+daily_quote.json
+
+# Build artifacts & Python
+android-app/build/
+android-app/*.apk
+android-app/*.idsig
+boot-patch/work/
+boot-patch/*.img
+__pycache__/
+*.pyc
+.venv/

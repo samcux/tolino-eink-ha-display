@@ -1,0 +1,10 @@
+[Unit]
+Description=Render Tolino House Climate PNG every 15 minutes (:05, :20, :35, :50)
+
+[Timer]
+OnCalendar=*:05/15:00
+AccuracySec=2s
+Unit=tolino-climate-publish.service
+
+[Install]
+WantedBy=timers.target

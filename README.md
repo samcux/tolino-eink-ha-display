@@ -1,0 +1,117 @@
+# Tolino Vision 2 – E-Ink Home Assistant Display
+
+Turn an old **Tolino Vision 2** (Android 4.4.2, 6" E-Ink Carta `758×1024`, ~$15–25 second-hand) into a silent, crisp, **0.7 W** always-on Home Assistant dashboard with:
+
+- **Split-screen architecture:** Native Android header (`88 px`) renders the date, a vector battery icon (with charge bolt), and a **live 1-minute clock** locally via `ACTION_TIME_TICK` (zero server traffic, no full-screen flash).
+- **3 rotating E-Ink views (5-minute cycle, tap to switch):**
+  1. **Weather & 48h Trend** (`:00 / :15 / :30 / :45`) – Outdoor sensor + trend arrow, wind compass, pressure, sunrise/sunset, `-24h history | NOW | +24h forecast` chart, 3-day forecast, and 6-room indoor climate.
+  2. **House Climate & Mold Risk** (`:05 / :20 / :35 / :50`) – Dew-point gap, indoor vs. outdoor absolute humidity (`Δ Abs.`), ventilation hints, and a 1–2 sentence **Home Assistant AI summary** (`ai_task`) comparing against 24h-ago readings.
+  3. **Weekly ISO Calendar & Daily AI Quote** (`:10 / :25 / :40 / :55`) – Large ISO week number, Mon–Sun overview with holidays, and a daily dry/sarcastic quote generated via Home Assistant `ai_task`.
+- **Hardware Battery Protection (~0.7 W USB Power-Path Bypass):** A tiny root daemon toggles the Ricoh RC5T619 PMIC (`/sys/bus/i2c/devices/2-0032/chgctl1`) between `0x20` (stop charging at `≥ 50%`) and `0x23` (resume at `≤ 40%`). When set to `0x20`, the PMIC powers the device directly from USB while keeping the Li-Po battery safely parked at ~50% with zero discharge cycles!
+- **Persistent Root & Wireless ADB (`:5555`):** Patches your stock `boot.img` so root Wireless ADB survives every reboot.
+- **3D-Printable Stand (`3d-stand/`):** Support-free parametric OpenSCAD & STL stand with a hidden 90° rear-exit Micro-USB plug cavity.
+
+## Preview
+
+| Weather & 48h Trend | House Climate & Mold Risk | Weekly Calendar & AI Quote |
+| :---: | :---: | :---: |
+| ![Weather View](docs/images/weather.png) | ![Climate View](docs/images/climate.png) | ![Calendar View](docs/images/calendar.png) |
+
+### 3D-Printable Stand (Hidden 90° Micro-USB Plug)
+
+| Front | Rear Cable Tunnel | Bottom Plug Cavity |
+| :---: | :---: | :---: |
+| ![Stand Front](3d-stand/preview_front.png) | ![Stand Back](3d-stand/preview_back.png) | ![Stand Bottom](3d-stand/preview_bottom.png) |
+
+---
+
+## Repository Layout
+
+```text
+├── config.example.yaml          # Central config (HA entities, rooms, language DE/EN, AI task)
+├── .env.example                 # Home Assistant URL & Long-Lived Access Token
+├── requirements.txt             # Pillow + PyYAML
+├── renderers/
+│   ├── common.py                # Shared HA API, config & font helpers
+│   ├── weather.py               # 758×936 weather + 48h trend + wind compass + 3d/indoor
+│   ├── climate.py               # 758×936 9-spot mold risk + dew-point + HA AI summary
+│   └── calendar_view.py         # 758×936 weekly ISO calendar + daily HA AI quote
+├── android-app/                 # Native Android 4.4.2 Kiosk Home Launcher (~21 KB APK)
+│   ├── AndroidManifest.xml
+│   ├── build.sh                 # Zero-Gradle build script (javac + dx + aapt + apksigner)
+│   └── src/com/tolino/einkdisplay/
+├── boot-patch/                  # Stock boot.img patcher (Root ADB + Wireless ADB + 40-50% Bypass)
+│   ├── charge_limit.sh
+│   └── patch_boot.sh
+├── ha/
+│   ├── webhook_automation.yaml  # Receives Tolino battery/PMIC telemetry -> MQTT
+│   └── dashboard_preview.yaml   # 3-column clickable preview card for HA Sections dashboards
+├── systemd/                     # Example 15-min weather/climate & daily calendar timers
+└── 3d-stand/                    # Parametric OpenSCAD + ready-to-print STL for Tolino Vision 2
+```
+
+---
+
+## Quick Start
+
+### 1. Configure & Run the Renderers
+```bash
+cp .env.example .env && chmod 600 .env
+cp config.example.yaml config.yaml
+pip install -r requirements.txt
+```
+Edit `.env` (`HA_URL`, `HA_TOKEN`) and `config.yaml` (your sensor entity IDs, room names, `language: "en"` or `"de"`, and optional `ai.task_entity`).
+
+Test rendering locally:
+```bash
+python3 renderers/weather.py -o /path/to/ha/www/tolino_weather.png
+python3 renderers/climate.py -o /path/to/ha/www/tolino_climate.png
+python3 renderers/calendar_view.py -o /path/to/ha/www/tolino_calendar.png
+```
+Expose those three PNGs via Home Assistant's `/config/www/` directory (`/local/tolino_*.png`) and schedule them using the timers in `systemd/` (weather at `:00/:15/:30/:45`, climate at `:05/:20/:35/:50`, calendar daily at `00:05`).
+
+### 2. Build & Install the Android 4.4 Kiosk Launcher
+Requires `openjdk-11-jdk-headless`, `aapt`, `apksigner`, `dx`, and `android-23/android.jar` (standard Debian/Ubuntu `android-sdk` packages):
+```bash
+cd android-app
+HA_BASE_URL="http://homeassistant.local:8123" ./build.sh
+adb install -r TolinoDisplay.apk
+```
+Configure the Tolino for always-on kiosk mode:
+```bash
+adb shell settings put global stay_on_while_plugged_in 7
+adb shell settings put global wifi_sleep_policy 2
+adb shell settings put system screen_off_timeout -1
+adb shell settings put system screen_brightness 0
+adb shell settings put global policy_control immersive.full=com.tolino.einkdisplay
+```
+Optionally disable the stock Tolino reader (`pm disable de.telekom.epub` with root) so `TolinoDisplay` becomes the sole Android Home launcher.
+
+### 3. (Optional) Root, Persistent Wireless ADB & 40–50% Hardware Charge Limit
+1. Enter Fastboot on the Tolino Vision 2: power off, hold **Light + Power**. *(Use a USB 2.0 hub if your PC's USB 3.x xHCI controller fails to enumerate the i.MX6SL.)*
+2. Temporarily boot TWRP for `ntx_6sl` (e.g. [`Ryogo-X/tolino_ntx_6sl_twrp`](https://github.com/Ryogo-X/tolino_ntx_6sl_twrp)) and back up your stock boot partition:
+   ```bash
+   fastboot boot twrp.img
+   adb shell dd if=/dev/block/mmcblk0p1 of=/tmp/boot_stock.img bs=4096
+   adb pull /tmp/boot_stock.img
+   ```
+3. Patch your own `boot_stock.img` and flash it:
+   ```bash
+   cd boot-patch
+   ./patch_boot.sh /path/to/boot_stock.img /path/to/twrp.img boot_patched.img
+   fastboot flash boot boot_patched.img
+   fastboot reboot
+   ```
+After reboot, the Tolino exposes root ADB on `<tolino-ip>:5555` and keeps the battery safely parked at 40–50% via the Ricoh RC5T619 power-path bypass (~0.7 W wall draw).
+
+### 4. Home Assistant Integration
+- Import `ha/webhook_automation.yaml` to receive live battery %, charging state, and PMIC register status (`chgctl1`) from the Tolino without storing any HA token on the e-reader.
+- Paste `ha/dashboard_preview.yaml` into a Home Assistant Sections dashboard to preview all 3 E-Ink views side-by-side (clickable to 100% resolution).
+
+### 5. 3D-Print the Stand
+Slice `3d-stand/tolino_vision2_stand.stl` flat on the base (`Z = 0`), **no supports required**, `0.2 mm` layer height, 15–20% infill (PLA/PETG). Route a 90° rear-exit Micro-USB cable through the bottom cavity and rear tunnel.
+
+---
+
+## License
+MIT – see [LICENSE](LICENSE).

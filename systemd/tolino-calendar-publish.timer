@@ -1,0 +1,10 @@
+[Unit]
+Description=Render Tolino Weekly Calendar + Daily AI Quote once a day at 00:05
+
+[Timer]
+OnCalendar=*-*-* 00:05:00
+Persistent=true
+Unit=tolino-calendar-publish.service
+
+[Install]
+WantedBy=timers.target

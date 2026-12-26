@@ -1,0 +1,34 @@
+# Paste this section into any Home Assistant Sections dashboard
+# to preview all 3 E-Ink views side-by-side (click any image to open 100% full size).
+
+type: grid
+column_span: 3
+cards:
+  - type: heading
+    heading: Tolino Vision 2 – E-Ink Preview
+    heading_style: title
+    icon: mdi:tablet
+  - type: picture
+    image: /local/tolino_weather.png
+    alt_text: Tolino Weather
+    tap_action:
+      action: url
+      url_path: /local/tolino_weather.png
+    grid_options:
+      columns: 12
+  - type: picture
+    image: /local/tolino_climate.png
+    alt_text: Tolino House Climate & Mold Risk
+    tap_action:
+      action: url
+      url_path: /local/tolino_climate.png
+    grid_options:
+      columns: 12
+  - type: picture
+    image: /local/tolino_calendar.png
+    alt_text: Tolino Weekly Calendar
+    tap_action:
+      action: url
+      url_path: /local/tolino_calendar.png
+    grid_options:
+      columns: 12

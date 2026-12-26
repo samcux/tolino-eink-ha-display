@@ -1,0 +1,19 @@
+# Add this automation to Home Assistant (automations.yaml or via UI)
+# Receives battery, charging & PMIC register status from the Tolino kiosk app
+# and publishes it as a retained MQTT payload for MQTT Discovery sensors.
+
+alias: "Tolino Vision 2 – Status Webhook"
+description: "Receives battery & charge-limit telemetry from the Tolino E-Ink display."
+trigger:
+  - platform: webhook
+    webhook_id: tolino_vision_2_status
+    allowed_methods:
+      - POST
+    local_only: true
+action:
+  - service: mqtt.publish
+    data:
+      topic: tolino/vision2/state
+      retain: true
+      payload: "{{ trigger.json | to_json }}"
+mode: single

@@ -1,0 +1,10 @@
+[Unit]
+Description=Render Tolino Weather PNG every 15 minutes (:00, :15, :30, :45)
+
+[Timer]
+OnCalendar=*:00/15:00
+AccuracySec=2s
+Unit=tolino-weather-publish.service
+
+[Install]
+WantedBy=timers.target

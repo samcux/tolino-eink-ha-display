@@ -1,0 +1,49 @@
+# Copy to config.yaml and adjust entity IDs, rooms, and language to match your Home Assistant setup.
+
+display:
+  width: 758
+  height: 936          # 1024px screen minus 88px native Android clock/battery header
+  timezone: "Europe/Berlin"
+  language: "de"       # "de" or "en"
+  font_dir: "/usr/share/fonts/truetype/noto"
+
+weather:
+  entity: "weather.forecast_home"
+  sun_entity: "sun.sun"
+  outdoor_temp: "sensor.outdoor_temperature"
+  outdoor_humidity: "sensor.outdoor_humidity"
+  outdoor_temp_falling: ""        # Optional binary_sensor (leave empty to hide)
+  outdoor_humidity_rising: ""     # Optional binary_sensor (leave empty to hide)
+  pressure: "sensor.indoor_pressure"
+  pressure_rising: ""             # Optional binary_sensor
+  pressure_falling: ""            # Optional binary_sensor
+  source_label: "OUTDOOR"         # Small label above hero temperature
+
+  # Up to 6 rooms shown in the bottom-right box next to the 3-day forecast
+  indoor_rooms:
+    - { label: "Living Room", temp: "sensor.living_room_temperature", humidity: "sensor.living_room_humidity" }
+    - { label: "Kitchen",     temp: "sensor.kitchen_temperature",     humidity: "sensor.kitchen_humidity" }
+    - { label: "Bedroom",     temp: "sensor.bedroom_temperature",     humidity: "sensor.bedroom_humidity" }
+    - { label: "Hallway",     temp: "sensor.hallway_temperature",     humidity: "sensor.hallway_humidity" }
+    - { label: "Office 1",    temp: "sensor.office_1_temperature",    humidity: "sensor.office_1_humidity" }
+    - { label: "Office 2",    temp: "sensor.office_2_temperature",    humidity: "sensor.office_2_humidity" }
+
+climate:
+  # Up to 9 monitoring spots for the House Climate & Mold Risk view.
+  # cold_spot: true highlights outer walls / window reveals at the top.
+  spots:
+    - { name: "Bath Reveal",     temp: "sensor.bath_reveal_temperature",    humidity: "sensor.bath_reveal_humidity",    cold_spot: true }
+    - { name: "Bedroom Reveal",  temp: "sensor.bedroom_reveal_temperature", humidity: "sensor.bedroom_reveal_humidity", cold_spot: true }
+    - { name: "Living Wall",     temp: "sensor.living_wall_temperature",    humidity: "sensor.living_wall_humidity",    cold_spot: true }
+    - { name: "Kitchen Wall",    temp: "sensor.kitchen_wall_temperature",   humidity: "sensor.kitchen_wall_humidity",   cold_spot: true }
+    - { name: "Bedroom",         temp: "sensor.bedroom_temperature",        humidity: "sensor.bedroom_humidity",        cold_spot: false }
+    - { name: "Living Room",     temp: "sensor.living_room_temperature",    humidity: "sensor.living_room_humidity",    cold_spot: false }
+    - { name: "Office 1",        temp: "sensor.office_1_temperature",       humidity: "sensor.office_1_humidity",       cold_spot: false }
+    - { name: "Office 2",        temp: "sensor.office_2_temperature",       humidity: "sensor.office_2_humidity",       cold_spot: false }
+    - { name: "Hallway",         temp: "sensor.hallway_temperature",        humidity: "sensor.hallway_humidity",        cold_spot: false }
+
+ai:
+  # Optional Home Assistant AI Task entity (e.g. Google AI Task / OpenAI / Ollama).
+  # Leave empty ("") to disable AI summaries/quotes and use built-in deterministic fallbacks.
+  task_entity: "ai_task.google_ai_task"
+  climate_cache_seconds: 3600     # Refresh AI climate summary hourly (or immediately on status change)

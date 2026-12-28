@@ -17,11 +17,11 @@ Turn an old **Tolino Vision 2** (Android 4.4.2, 6" E-Ink Carta `758×1024`, ~$15
 | :---: | :---: | :---: |
 | ![Weather View](docs/images/weather.png) | ![Climate View](docs/images/climate.png) | ![Calendar View](docs/images/calendar.png) |
 
-### 3D-Printable Stand (Hidden 90° Micro-USB Plug)
+### 3D-Printable Mounts (Hidden 90° Micro-USB Plug)
 
-| Front | Rear Cable Tunnel | Bottom Plug Cavity |
-| :---: | :---: | :---: |
-| ![Stand Front](3d-stand/preview_front.png) | ![Stand Back](3d-stand/preview_back.png) | ![Stand Bottom](3d-stand/preview_bottom.png) |
+| Table Stand (Front) | Table Stand (Rear Tunnel) | Wall Mount (Front) | Wall Mount (Rear Plug Cavity) |
+| :---: | :---: | :---: | :---: |
+| ![Stand Front](3d-stand/preview_front.png) | ![Stand Back](3d-stand/preview_back.png) | ![Wall Mount Front](3d-stand/wallmount_front.png) | ![Wall Mount Back](3d-stand/wallmount_back.png) |
 
 ---
 
@@ -108,8 +108,9 @@ After reboot, the Tolino exposes root ADB on `<tolino-ip>:5555` and keeps the ba
 - Import `ha/webhook_automation.yaml` to receive live battery %, charging state, and PMIC register status (`chgctl1`) from the Tolino without storing any HA token on the e-reader.
 - Paste `ha/dashboard_preview.yaml` into a Home Assistant Sections dashboard to preview all 3 E-Ink views side-by-side (clickable to 100% resolution).
 
-### 5. 3D-Print the Stand
-Slice `3d-stand/tolino_vision2_stand.stl` flat on the base (`Z = 0`), **no supports required**, `0.2 mm` layer height, 15–20% infill (PLA/PETG). Route a 90° rear-exit Micro-USB cable through the bottom cavity and rear tunnel.
+### 5. 3D-Print the Stand or Wall Mount
+- **Table Stand (`3d-stand/tolino_vision2_stand.stl`):** Slice flat on the base (`Z = 0`), **no supports required**, `0.2 mm` layer height, 15–20% infill (PLA/PETG).
+- **Wall Mount (`3d-stand/tolino_vision2_wallmount.stl`):** Slide-in from top, hidden 90° Micro-USB plug cavity with rear exit + optional bottom cable channel, two countersunk screw holes (`60 mm` standard junction-box spacing). Slice flat on the back (`Z = 0`), **no supports required**.
 
 ---
 

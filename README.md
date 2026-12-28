@@ -110,7 +110,7 @@ After reboot, the Tolino exposes root ADB on `<tolino-ip>:5555` and keeps the ba
 
 ### 5. 3D-Print the Stand or Wall Mount
 - **Table Stand (`3d-stand/tolino_vision2_stand.stl`):** Slice flat on the base (`Z = 0`), **no supports required**, `0.2 mm` layer height, 15–20% infill (PLA/PETG).
-- **Wall Mount (`3d-stand/tolino_vision2_wallmount.stl`):** Slide-in from top, hidden 90° Micro-USB plug cavity with rear exit + optional bottom cable channel, two countersunk screw holes (`60 mm` standard junction-box spacing). Slice flat on the back (`Z = 0`), **no supports required**.
+- **Wall Mount (`3d-stand/tolino_vision2_wallmount.stl`):** Slide-in from top, hidden 90° Micro-USB plug cavity with rear exit + optional bottom cable channel, two countersunk screw holes (`60 mm` standard junction-box spacing). Slice upright standing on the bottom edge (`Z = 0`, 5 mm brim recommended), **no supports required**.
 
 ---
 

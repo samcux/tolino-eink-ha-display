@@ -29,8 +29,14 @@ weather:
     - { label: "Office 2",    temp: "sensor.office_2_temperature",    humidity: "sensor.office_2_humidity" }
 
 climate:
+  baseline_days: 3            # Rolling baseline window for living-room temperature/humidity comparison
+  temp_shift_avg_k: 0.6       # Overall living-room mean ΔT (K) required to trigger AI summary
+  temp_shift_room_k: 1.0      # Single living-room ΔT (K) required to trigger AI summary
+  hum_shift_room_pct: 6.0     # Single living-room ΔRH (%) required to trigger AI summary
+
   # Up to 9 monitoring spots for the House Climate & Mold Risk view.
-  # cold_spot: true highlights outer walls / window reveals at the top.
+  # cold_spot: true highlights outer walls / window reveals at the top (excluded from living-room avg,
+  # and only passed to AI when actually flagged for mold/ventilation risk).
   spots:
     - { name: "Bath Reveal",     temp: "sensor.bath_reveal_temperature",    humidity: "sensor.bath_reveal_humidity",    cold_spot: true }
     - { name: "Bedroom Reveal",  temp: "sensor.bedroom_reveal_temperature", humidity: "sensor.bedroom_reveal_humidity", cold_spot: true }
@@ -41,6 +47,15 @@ climate:
     - { name: "Office 1",        temp: "sensor.office_1_temperature",       humidity: "sensor.office_1_humidity",       cold_spot: false }
     - { name: "Office 2",        temp: "sensor.office_2_temperature",       humidity: "sensor.office_2_humidity",       cold_spot: false }
     - { name: "Hallway",         temp: "sensor.hallway_temperature",        humidity: "sensor.hallway_humidity",        cold_spot: false }
+
+calendar:
+  # Optional Home Assistant waste_collection_schedule sensors (YYYY-MM-DD date attributes).
+  # Leave empty ([]) to hide waste pickup badges and show day-of-year stats instead.
+  waste_sensors:
+    - { entity: "sensor.waste_recycling", label: "Recycling" }
+    - { entity: "sensor.waste_residual",  label: "Residual" }
+    - { entity: "sensor.waste_paper",     label: "Paper" }
+    - { entity: "sensor.waste_organic",   label: "Organic" }
 
 ai:
   # Optional Home Assistant AI Task entity (e.g. Google AI Task / OpenAI / Ollama).

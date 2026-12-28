@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""E-Ink house climate, mold-risk & AI summary renderer driven by config.yaml."""
+"""E-Ink house climate, mold-risk & smart AI summary renderer driven by config.yaml."""
 
 from __future__ import annotations
 
@@ -31,14 +31,22 @@ STRINGS = {
         "spot": "MESSPUNKT", "temp": "TEMP", "rh": "rF", "dp": "TP-ABST.", "dabs": "Δ ABS.", "status": "STATUS",
         "danger": "GEFAHR", "warn": "WARNUNG", "check": "PRÜFEN", "all_ok": "ALLES OK", "ok": "OK",
         "air_now": "Stoßlüften", "heat": "Heizen", "air": "Lüften",
-        "ai_title": "KI-AUSWERTUNG · LÜFTEN & VORTAGSVERGLEICH",
+        "ai_title": "KI-AUSWERTUNG · {d}-TAGE-VERGLEICH",
+        "no_ai_title": "WOHNRÄUME · {d}-TAGE-VERGLEICH",
+        "living_avg": "Wohnräume Ø",
+        "all_normal": "Alle Wohnräume liegen im normalen {d}-Tage-Bereich – kein Lüftungsbedarf.",
+        "updated": "Stand: {ts}",
     },
     "en": {
         "title": "HOUSE CLIMATE & MOLD RISK", "outdoor": "Outdoor", "abs": "Abs.", "rain": "Rain",
         "spot": "SENSOR", "temp": "TEMP", "rh": "RH", "dp": "DP-GAP", "dabs": "Δ ABS.", "status": "STATUS",
         "danger": "DANGER", "warn": "WARNING", "check": "CHECK", "all_ok": "ALL OK", "ok": "OK",
         "air_now": "Air Now", "heat": "Heat", "air": "Air",
-        "ai_title": "AI SUMMARY · VENTILATION & 24H TREND",
+        "ai_title": "AI SUMMARY · {d}-DAY COMPARISON",
+        "no_ai_title": "LIVING ROOMS · {d}-DAY COMPARISON",
+        "living_avg": "Living Rooms Ø",
+        "all_normal": "All living rooms are within the normal {d}-day range – no ventilation needed.",
+        "updated": "Updated: {ts}",
     },
 }
 
@@ -59,6 +67,7 @@ def fetch_climate_data(cfg: dict[str, Any], env: dict[str, str]) -> dict[str, An
     lang = cfg.get("display", {}).get("language", "de")
     t_str = STRINGS.get(lang, STRINGS["en"])
     tz = ZoneInfo(cfg.get("display", {}).get("timezone", "Europe/Berlin"))
+    baseline_days = int(ccfg.get("baseline_days", 3))
 
     state_map = {s["entity_id"]: s for s in ha_request(ha_url, token, "/api/states")}
 
@@ -79,21 +88,27 @@ def fetch_climate_data(cfg: dict[str, Any], env: dict[str, str]) -> dict[str, An
 
     spots = ccfg.get("spots", [])[:9]
     eids = [eid for sp in spots for eid in (sp.get("temp"), sp.get("humidity")) if eid]
-    prev_map: dict[str, float] = {}
+    avg_map: dict[str, float] = {}
     if eids:
-        start_utc = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        end_utc = (datetime.now(timezone.utc) - timedelta(hours=23, minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        start_utc = (datetime.now(timezone.utc) - timedelta(days=baseline_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
-            hist = ha_request(ha_url, token, f"/api/history/period/{start_utc}?end_time={end_utc}&filter_entity_id={','.join(eids)}&minimal_response=1&no_attributes=1")
+            hist = ha_request(
+                ha_url,
+                token,
+                f"/api/history/period/{start_utc}?filter_entity_id={','.join(eids)}&minimal_response=1&no_attributes=1",
+            )
             for series in hist:
                 if not series or not series[0].get("entity_id"):
                     continue
+                eid = series[0]["entity_id"]
+                vals = []
                 for item in series:
                     try:
-                        prev_map[series[0]["entity_id"]] = float(item["state"])
-                        break
+                        vals.append(float(item["state"]))
                     except (ValueError, TypeError, KeyError):
                         continue
+                if vals:
+                    avg_map[eid] = sum(vals) / len(vals)
         except Exception:
             pass
 
@@ -127,64 +142,138 @@ def fetch_climate_data(cfg: dict[str, Any], env: dict[str, str]) -> dict[str, An
             tip = t_str["ok"]
 
         worst = max(worst, lvl)
+        t_avg = avg_map.get(te) if te else None
+        h_avg = avg_map.get(he) if he else None
         rows.append({
             "name": sp["name"], "is_cold": bool(sp.get("cold_spot")), "valid": True,
             "temp": t, "hum": h, "diff_dp": diff_dp, "da": da,
             "level": lvl, "risk": risk, "tip": tip,
-            "dt_24h": round(t - prev_map[te], 1) if te in prev_map else None,
-            "dh_24h": round(h - prev_map[he], 1) if he in prev_map else None,
+            "t_avg": t_avg, "h_avg": h_avg,
+            "dt_base": round(t - t_avg, 1) if t_avg is not None else None,
+            "dh_base": round(h - h_avg, 1) if h_avg is not None else None,
         })
 
+    # Objective living-room averages (strictly excluding cold spots)
+    living = [r for r in rows if r.get("valid") and not r["is_cold"]]
+    living_t_now = (sum(r["temp"] for r in living) / len(living)) if living else None
+    living_h_now = (sum(r["hum"] for r in living) / len(living)) if living else None
+    t_base_vals = [r["t_avg"] for r in living if r.get("t_avg") is not None]
+    h_base_vals = [r["h_avg"] for r in living if r.get("h_avg") is not None]
+    living_t_base = (sum(t_base_vals) / len(t_base_vals)) if t_base_vals else None
+    living_h_base = (sum(h_base_vals) / len(h_base_vals)) if h_base_vals else None
+    living_dt = round(living_t_now - living_t_base, 1) if (living_t_now is not None and living_t_base is not None) else None
+    living_dh = round(living_h_now - living_h_base, 1) if (living_h_now is not None and living_h_base is not None) else None
+
     return {
-        "now": datetime.now(tz), "t_out": t_out, "h_out": h_out, "a_out": a_out,
+        "now": datetime.now(tz), "baseline_days": baseline_days,
+        "t_out": t_out, "h_out": h_out, "a_out": a_out,
         "is_rain": is_rain, "worst_level": worst, "rows": rows,
+        "living_t_now": living_t_now, "living_h_now": living_h_now,
+        "living_dt": living_dt, "living_dh": living_dh,
     }
 
 
-def fetch_ai_summary(data: dict[str, Any], cfg: dict[str, Any], env: dict[str, str], force_new: bool = False) -> str:
+def fetch_ai_summary(data: dict[str, Any], cfg: dict[str, Any], env: dict[str, str], force_new: bool = False) -> tuple[str, bool]:
+    """Return (summary_text, used_ai).
+
+    Skips calling HA ai_task completely when all cold spots & living rooms are OK
+    and living-room temperature/humidity are within normal baseline bounds.
+    """
     ai_cfg = cfg.get("ai", {})
+    ccfg = cfg.get("climate", {})
     task_eid = ai_cfg.get("task_entity", "")
     ttl = int(ai_cfg.get("climate_cache_seconds", 3600))
     lang = cfg.get("display", {}).get("language", "de")
+    t_str = STRINGS.get(lang, STRINGS["en"])
+    days = data["baseline_days"]
 
-    sig = "|".join(f"{r['name']}:{r.get('risk')}:{r.get('tip')}" for r in data["rows"])
+    temp_shift_avg_k = float(ccfg.get("temp_shift_avg_k", 0.6))
+    temp_shift_room_k = float(ccfg.get("temp_shift_room_k", 1.0))
+    hum_shift_room_pct = float(ccfg.get("hum_shift_room_pct", 6.0))
+
+    valid_rows = [r for r in data["rows"] if r.get("valid")]
+    cold_alerts = [r for r in valid_rows if r["is_cold"] and (r["level"] >= 1 or r["tip"] != t_str["ok"])]
+    living_rows = [r for r in valid_rows if not r["is_cold"]]
+    living_alerts = [r for r in living_rows if r["level"] >= 1 or r["tip"] != t_str["ok"]]
+
+    has_alert = bool(cold_alerts or living_alerts)
+    avg_dt = data.get("living_dt")
+    has_avg_shift = avg_dt is not None and abs(avg_dt) >= temp_shift_avg_k
+    shifted_rooms = [
+        r for r in living_rows
+        if (r["dt_base"] is not None and abs(r["dt_base"]) >= temp_shift_room_k)
+        or (r["dh_base"] is not None and abs(r["dh_base"]) >= hum_shift_room_pct)
+    ]
+    has_temp_shift = has_avg_shift or bool(shifted_rooms)
+
+    if not has_alert and not has_temp_shift:
+        return (t_str["all_normal"].format(d=days), False)
+
+    shift_bucket = round(avg_dt * 2) / 2 if avg_dt is not None else 0.0
+    sig = (
+        "|".join(f"{r['name']}:{r.get('risk')}:{r.get('tip')}" for r in data["rows"])
+        + f"|avg:{shift_bucket:+.1f}|sh:{','.join(r['name'] for r in shifted_rooms)}"
+    )
     now_ts = data["now"].timestamp()
 
     if not force_new and AI_CACHE_PATH.exists():
         try:
             cached = json.loads(AI_CACHE_PATH.read_text(encoding="utf-8"))
             if cached.get("sig") == sig and (now_ts - float(cached.get("ts", 0))) < ttl and cached.get("summary"):
-                return str(cached["summary"])
+                return (str(cached["summary"]), True)
         except Exception:
             pass
 
     summary = ""
     if task_eid:
         lines = [f"Outdoor: {data['t_out']:.1f}°C, {data['h_out']:.0f}%, Abs {data['a_out']:.1f} g/m³"]
-        for r in data["rows"]:
-            if not r.get("valid"):
-                continue
+        if data.get("living_t_now") is not None:
+            lines.append(
+                f"Living rooms avg (excluding cold spots): {data['living_t_now']:.1f}°C "
+                f"(dT vs {days}d avg: {data['living_dt']:+.1f}K), "
+                f"{data['living_h_now']:.0f}% RH (dRH: {data['living_dh']:+.0f}%)"
+            )
+        lines.append(f"Living rooms (current vs {days}d avg):")
+        for r in living_rows:
             d = []
-            if r["dt_24h"] is not None:
-                d.append(f"dT24h={r['dt_24h']:+.1f}K")
-            if r["dh_24h"] is not None:
-                d.append(f"dRH24h={r['dh_24h']:+.0f}%")
-            lines.append(f"- {r['name']}: {r['temp']:.1f}°C, {r['hum']:.0f}%, DP-gap {r['diff_dp']:.1f}K, dAbs={r['da']:+.1f}, Risk={r['risk']}, Tip={r['tip']} {' '.join(d)}")
+            if r["dt_base"] is not None:
+                d.append(f"dT={r['dt_base']:+.1f}K")
+            if r["dh_base"] is not None:
+                d.append(f"dRH={r['dh_base']:+.0f}%")
+            lines.append(f"- {r['name']}: {r['temp']:.1f}°C, {r['hum']:.0f}%, dAbs={r['da']:+.1f}, Risk={r['risk']}, Tip={r['tip']} {' '.join(d)}")
+
+        if cold_alerts:
+            lines.append("FLAGGED cold spots (only these currently have a risk):")
+            for r in cold_alerts:
+                lines.append(f"- {r['name']}: {r['temp']:.1f}°C, {r['hum']:.0f}%, DP-gap {r['diff_dp']:.1f}K, dAbs={r['da']:+.1f}, Risk={r['risk']}, Tip={r['tip']}")
 
         if lang == "de":
+            cold_rule = (
+                "- Erwähne die auffälligen kalten Punkte konkret mit Maßnahme (Stoßlüften/Heizen).\n"
+                if cold_alerts
+                else "- Alle kalten Punkte/Außenwände sind unauffällig: erwähne KEINE Laibungen oder Außenwände!\n"
+            )
             prompt = (
-                "Du bist ein lockerer Hausklima-Assistent für ein E-Ink-Display im Wohnbereich. "
+                "Du bist ein sachlicher, lockerer Hausklima-Assistent für ein E-Ink-Display im Wohnbereich. "
                 "Sprich die Bewohner IMMER locker per Du oder Ihr an (niemals Sie, keine Personennamen!). "
-                "Fasse diese Messwerte in GENAU 1 bis 2 sehr kurzen, klaren deutschen Sätzen (max. 165 Zeichen, "
-                "keine Emojis, kein Markdown) zusammen: nenne konkrete Lüftungs-/Heiz-Tipps bei Warnungen, "
-                "oder bestätige bei OK das gute Klima inkl. auffälligster Veränderung zum Vortag.\n\n" + "\n".join(lines)
+                "Nenne immer die exakten Raumnamen aus der Liste. "
+                f"Fasse die Lage in GENAU 1 bis 2 sehr kurzen, klaren deutschen Sätzen (max. 165 Zeichen, keine Emojis, kein Markdown) zusammen:\n"
+                f"{cold_rule}"
+                f"- Ordne die aktuelle Wohntemperatur objektiv gegen den {days}-Tage-Schnitt ein.\n"
+                "- Kein Fülltext, keine Floskeln.\n\n" + "\n".join(lines)
             )
         else:
+            cold_rule = (
+                "- State the flagged cold spots and recommended action (air out / heat).\n"
+                if cold_alerts
+                else "- All cold spots / outer walls are fine: do NOT mention window reveals or outer walls!\n"
+            )
             prompt = (
-                "You are a concise home-climate assistant for an E-Ink wall display. Summarize these readings in "
-                "EXACTLY 1 to 2 short English sentences (max 165 chars, no emojis, no markdown, no personal names): "
-                "state which rooms need ventilation/heating if flagged, otherwise confirm climate is healthy and note "
-                "any notable 24h change.\n\n" + "\n".join(lines)
+                "You are a concise home-climate assistant for an E-Ink wall display. "
+                "Always use exact room names from the list, no personal names, no emojis, no markdown. "
+                f"Summarize the situation in EXACTLY 1 to 2 short English sentences (max 165 chars):\n"
+                f"{cold_rule}"
+                f"- Objectively compare living-room temperatures against the {days}-day average.\n\n" + "\n".join(lines)
             )
 
         try:
@@ -196,22 +285,23 @@ def fetch_ai_summary(data: dict[str, Any], cfg: dict[str, Any], env: dict[str, s
             summary = ""
 
     if not summary:
-        bad = [r["name"] for r in data["rows"] if r.get("valid") and r["level"] >= 2]
+        bad = [r["name"] for r in (cold_alerts + living_alerts)]
         if lang == "de":
-            summary = f"Erhöhte Feuchte an {', '.join(bad[:2])} – bitte kurz stoßlüften." if bad else "Hausklima überall im grünen Bereich, aktuell kein Lüftungsbedarf."
+            summary = f"Erhöhte Feuchte an {', '.join(bad[:2])} – bitte kurz stoßlüften." if bad else f"Wohnräume im Schnitt {avg_dt:+.1f} K zum {days}-Tage-Schnitt."
         else:
-            summary = f"Elevated humidity at {', '.join(bad[:2])} – short cross-ventilation recommended." if bad else "Indoor climate looks healthy across all rooms; no ventilation needed."
+            summary = f"Elevated humidity at {', '.join(bad[:2])} – short cross-ventilation recommended." if bad else f"Living rooms average {avg_dt:+.1f} K vs. {days}-day mean."
 
     AI_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     AI_CACHE_PATH.write_text(json.dumps({"ts": now_ts, "sig": sig, "summary": summary}, ensure_ascii=False, indent=2), encoding="utf-8")
-    return summary
+    return (summary, True)
 
 
-def render_climate_image(data: dict[str, Any], summary: str, cfg: dict[str, Any]) -> Image.Image:
+def render_climate_image(data: dict[str, Any], summary: str, cfg: dict[str, Any], used_ai: bool = True) -> Image.Image:
     dcfg = cfg.get("display", {})
     width, height = int(dcfg.get("width", 758)), int(dcfg.get("height", 936))
     lang = dcfg.get("language", "de")
     t = STRINGS.get(lang, STRINGS["en"])
+    days = data["baseline_days"]
 
     img = Image.new("L", (width, height), 255)
     draw = ImageDraw.Draw(img)
@@ -226,8 +316,10 @@ def render_climate_image(data: dict[str, Any], summary: str, cfg: dict[str, Any]
     f_val = ImageFont.truetype(font_path(cfg, "Regular"), 22)
     f_pill = ImageFont.truetype(font_path(cfg, "Bold"), 16)
     f_sec = ImageFont.truetype(font_path(cfg, "Bold"), 17)
+    f_stat = ImageFont.truetype(font_path(cfg, "Bold"), 21)
     f_ai = ImageFont.truetype(font_path(cfg, "SemiBold"), 29)
     f_ai_sm = ImageFont.truetype(font_path(cfg, "SemiBold"), 25)
+    f_ts = ImageFont.truetype(font_path(cfg, "Regular"), 17)
 
     pad = 30
     draw.text((pad, 16), t["title"], font=f_title, fill=0)
@@ -292,24 +384,43 @@ def render_climate_image(data: dict[str, Any], summary: str, cfg: dict[str, Any]
 
     ai_y1, ai_y2 = 666, 916
     draw.rounded_rectangle((pad, ai_y1, width - pad, ai_y2), radius=14, fill=244, outline=0, width=2)
-    draw.text((pad + 20, ai_y1 + 14), t["ai_title"], font=f_sec, fill=70)
+    sec_lbl = (t["ai_title"] if used_ai else t["no_ai_title"]).format(d=days)
+    draw.text((pad + 20, ai_y1 + 14), sec_lbl, font=f_sec, fill=70)
+
+    if data.get("living_t_now") is not None:
+        stat_txt = (
+            f"{t['living_avg']}: {fmt_num(data['living_t_now'], 1, ' °C', lang)} "
+            f"({fmt_num(data['living_dt'], 1, ' K', lang, signed=True)})  ·  "
+            f"{fmt_num(data['living_h_now'], 0, ' % ' + t['rh'], lang)} "
+            f"({fmt_num(data['living_dh'], 0, ' %', lang, signed=True)})"
+        )
+        draw.text((pad + 20, ai_y1 + 44), stat_txt, font=f_stat, fill=0)
+        draw.line((pad + 20, ai_y1 + 76, width - pad - 20, ai_y1 + 76), fill=190, width=1)
+        area_top = ai_y1 + 84
+    else:
+        area_top = ai_y1 + 44
 
     max_w = (width - 2 * pad) - 44
-    font_s = f_ai
+    font_s = f_ai if used_ai else f_ai_sm
     s_lines = wrap_text(draw, summary, font_s, max_w)
-    if len(s_lines) > 4:
+    if len(s_lines) > 3:
         font_s = f_ai_sm
         s_lines = wrap_text(draw, summary, font_s, max_w)
-    line_h = 41 if font_s == f_ai else 35
-    sy = ai_y1 + 46 + max(0, (ai_y2 - 20 - (ai_y1 + 46) - len(s_lines) * line_h) / 2)
+    line_h = 39 if font_s == f_ai else 34
+    area_bot = ai_y2 - 34
+    sy = area_top + max(0, (area_bot - area_top - len(s_lines) * line_h) / 2)
     for idx, line in enumerate(s_lines):
-        draw.text((pad + 22, sy + idx * line_h), line, font=font_s, fill=0)
+        draw.text((pad + 22, sy + idx * line_h), line, font=font_s, fill=0 if used_ai else 55)
+
+    ts_fmt = "%d.%m.%Y %H:%M" if lang == "de" else "%Y-%m-%d %H:%M"
+    ts_lbl = t["updated"].format(ts=data["now"].strftime(ts_fmt))
+    draw.text((width - pad - 20 - draw.textlength(ts_lbl, font=f_ts), ai_y2 - 28), ts_lbl, font=f_ts, fill=90)
 
     return img.point(lambda p: (p // 17) * 17)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Render E-Ink house climate & AI summary PNG")
+    parser = argparse.ArgumentParser(description="Render E-Ink house climate & smart AI summary PNG")
     parser.add_argument("-o", "--output", default="output/tolino_climate.png")
     parser.add_argument("--config", default=None)
     parser.add_argument("--env", default=None)
@@ -319,8 +430,8 @@ def main() -> None:
     cfg = load_config(args.config)
     env = load_env(args.env)
     data = fetch_climate_data(cfg, env)
-    summary = fetch_ai_summary(data, cfg, env, force_new=args.new_ai)
-    img = render_climate_image(data, summary, cfg)
+    summary, used_ai = fetch_ai_summary(data, cfg, env, force_new=args.new_ai)
+    img = render_climate_image(data, summary, cfg, used_ai=used_ai)
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out, format="PNG", optimize=True)

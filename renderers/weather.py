@@ -484,7 +484,7 @@ def render_weather_image(data: dict[str, Any], cfg: dict[str, Any]) -> Image.Ima
             tdt = t_now_snapped + timedelta(hours=h_off)
             px = time_to_x(tdt)
             draw.line((px, chart_y2, px, chart_y2 + 6), fill=0, width=2)
-            hlbl = t["now_label"] if h_off == 0 else tdt.strftime("%H:%M")
+            hlbl = tdt.strftime("%H:%M")
             fax = f_chart_val if h_off == 0 else f_chart_axis
             hw = draw.textlength(hlbl, font=fax)
             draw.text((max(chart_x1 - 12, min(chart_x2 - hw + 8, px - hw / 2)), chart_y2 + 8), hlbl, font=fax, fill=0 if h_off == 0 else 65)

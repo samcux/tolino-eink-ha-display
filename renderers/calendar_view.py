@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""E-Ink weekly ISO calendar + daily AI quote renderer driven by config.yaml."""
+"""E-Ink rolling 7-day calendar + HA waste collection + daily AI quote renderer driven by config.yaml."""
 
 from __future__ import annotations
 
@@ -29,9 +29,14 @@ STRINGS = {
         "wd_short": ["MO", "DI", "MI", "DO", "FR", "SA", "SO"],
         "wd_full": ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
         "months": ["", "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"],
+        "preview": "Vorschau: {s} – {e}",
         "day_of": "Tag {d} / {t}  ·  noch {l} Tage",
-        "this_week": "AKTUELLE WOCHE",
+        "waste_hdr": "Müll: {when} · {items}",
+        "waste_none": "Müll: keine Termine geladen",
+        "next_7d": "NÄCHSTE 7 TAGE · TERMINE & MÜLL",
+        "next_7d_no_waste": "NÄCHSTE 7 TAGE",
         "today": "HEUTE",
+        "tomorrow": "MORGEN",
         "quote_title": "SPRUCH DES TAGES",
     },
     "en": {
@@ -39,9 +44,14 @@ STRINGS = {
         "wd_short": ["MO", "TU", "WE", "TH", "FR", "SA", "SU"],
         "wd_full": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
         "months": ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+        "preview": "Preview: {s} – {e}",
         "day_of": "Day {d} / {t}  ·  {l} days left",
-        "this_week": "CURRENT WEEK",
+        "waste_hdr": "Waste: {when} · {items}",
+        "waste_none": "Waste: no pickups loaded",
+        "next_7d": "NEXT 7 DAYS · SCHEDULE & WASTE",
+        "next_7d_no_waste": "NEXT 7 DAYS",
         "today": "TODAY",
+        "tomorrow": "TOMORROW",
         "quote_title": "QUOTE OF THE DAY",
     },
 }
@@ -81,6 +91,33 @@ def holidays_for_year(year: int, lang: str) -> dict[date, str]:
         date(year, 12, 25): "Christmas Day", date(year, 12, 26): "Boxing Day",
         date(year, 12, 31): "New Year's Eve",
     }
+
+
+def fetch_waste_schedule(today: date, cfg: dict[str, Any], env: dict[str, str]) -> dict[date, list[str]]:
+    """Read upcoming waste pickups from HA waste_collection_schedule sensors (YYYY-MM-DD attributes)."""
+    sensors = cfg.get("calendar", {}).get("waste_sensors", []) or []
+    by_date: dict[date, list[str]] = {}
+    for item in sensors:
+        eid = item.get("entity")
+        label = item.get("label")
+        if not eid or not label:
+            continue
+        try:
+            st = ha_request(env["HA_URL"], env["HA_TOKEN"], f"/api/states/{eid}")
+            attrs = st.get("attributes", {})
+            for k in attrs.keys():
+                if len(k) == 10 and k[4] == "-" and k[7] == "-":
+                    try:
+                        d = date.fromisoformat(k)
+                    except ValueError:
+                        continue
+                    if d >= today:
+                        by_date.setdefault(d, [])
+                        if label not in by_date[d]:
+                            by_date[d].append(label)
+        except Exception:
+            continue
+    return by_date
 
 
 def fetch_daily_quote(today: date, cfg: dict[str, Any], env: dict[str, str], force_new: bool = False) -> str:
@@ -134,31 +171,33 @@ def fetch_daily_quote(today: date, cfg: dict[str, Any], env: dict[str, str], for
     return quote
 
 
-def render_calendar_image(today: date, quote: str, cfg: dict[str, Any]) -> Image.Image:
+def render_calendar_image(today: date, quote: str, waste_by_date: dict[date, list[str]], cfg: dict[str, Any]) -> Image.Image:
     dcfg = cfg.get("display", {})
     width, height = int(dcfg.get("width", 758)), int(dcfg.get("height", 936))
     lang = dcfg.get("language", "de")
     t = STRINGS.get(lang, STRINGS["en"])
+    has_waste_cfg = bool(cfg.get("calendar", {}).get("waste_sensors"))
 
     img = Image.new("L", (width, height), 255)
     draw = ImageDraw.Draw(img)
 
     _, iso_week, _ = today.isocalendar()
-    monday = today - timedelta(days=today.weekday())
-    sunday = monday + timedelta(days=6)
-    hols = holidays_for_year(monday.year, lang)
-    if sunday.year != monday.year:
-        hols.update(holidays_for_year(sunday.year, lang))
+    end_day = today + timedelta(days=6)
+    hols = holidays_for_year(today.year, lang)
+    if end_day.year != today.year:
+        hols.update(holidays_for_year(end_day.year, lang))
 
     f_kw_big = ImageFont.truetype(font_path(cfg, "Bold"), 88)
     f_month = ImageFont.truetype(font_path(cfg, "Bold"), 34)
-    f_range = ImageFont.truetype(font_path(cfg, "Medium"), 25)
+    f_range = ImageFont.truetype(font_path(cfg, "Medium"), 24)
+    f_waste_hdr = ImageFont.truetype(font_path(cfg, "SemiBold"), 20)
     f_meta = ImageFont.truetype(font_path(cfg, "Regular"), 20)
     f_sec = ImageFont.truetype(font_path(cfg, "Bold"), 18)
     f_wd = ImageFont.truetype(font_path(cfg, "Bold"), 25)
-    f_day_num = ImageFont.truetype(font_path(cfg, "Bold"), 29)
-    f_day_full = ImageFont.truetype(font_path(cfg, "Regular"), 24)
-    f_day_badge = ImageFont.truetype(font_path(cfg, "Bold"), 18)
+    f_day_num = ImageFont.truetype(font_path(cfg, "Bold"), 28)
+    f_day_full = ImageFont.truetype(font_path(cfg, "Regular"), 23)
+    f_day_badge = ImageFont.truetype(font_path(cfg, "Bold"), 17)
+    f_kw_tag = ImageFont.truetype(font_path(cfg, "Bold"), 16)
     f_qmark = ImageFont.truetype(font_path(cfg, "Bold"), 74)
     f_quote = ImageFont.truetype(font_path(cfg, "SemiBold"), 36)
     f_quote_sm = ImageFont.truetype(font_path(cfg, "SemiBold"), 31)
@@ -167,46 +206,85 @@ def render_calendar_image(today: date, quote: str, cfg: dict[str, Any]) -> Image
     pad = 30
     kw_text = f"{t['kw']} {iso_week:02d}"
     draw.text((pad, 14), kw_text, font=f_kw_big, fill=0)
-    info_x = pad + draw.textlength(kw_text, font=f_kw_big) + 34
+    info_x = pad + draw.textlength(kw_text, font=f_kw_big) + 30
 
-    month_lbl = f"{t['months'][today.month]} {today.year}" if monday.month == sunday.month else f"{t['months'][monday.month]} / {t['months'][sunday.month]}"
-    draw.text((info_x, 22), month_lbl, font=f_month, fill=0)
-    draw.text((info_x, 66), f"{monday.day:02d}.{monday.month:02d}. – {sunday.day:02d}.{sunday.month:02d}.{sunday.year}", font=f_range, fill=55)
+    month_lbl = f"{t['months'][today.month]} {today.year}" if today.month == end_day.month else f"{t['months'][today.month]} / {t['months'][end_day.month]}"
+    draw.text((info_x, 20), month_lbl, font=f_month, fill=0)
+    draw.text((info_x, 64), t["preview"].format(s=f"{today.day:02d}.{today.month:02d}.", e=f"{end_day.day:02d}.{end_day.month:02d}."), font=f_range, fill=55)
 
-    doy = today.timetuple().tm_yday
-    diy = 366 if date(today.year, 12, 31).timetuple().tm_yday == 366 else 365
-    draw.text((info_x, 102), t["day_of"].format(d=doy, t=diy, l=diy - doy), font=f_meta, fill=85)
+    if has_waste_cfg:
+        upcoming_dates = sorted(d for d in waste_by_date.keys() if d >= today)
+        if upcoming_dates:
+            nd = upcoming_dates[0]
+            n_items = " & ".join(waste_by_date[nd])
+            when = (
+                t["today"] if nd == today else
+                t["tomorrow"] if nd == today + timedelta(days=1) else
+                f"{t['wd_short'][nd.weekday()]} {nd.day:02d}.{nd.month:02d}."
+            )
+            draw.text((info_x, 99), t["waste_hdr"].format(when=when, items=n_items), font=f_waste_hdr, fill=0)
+        else:
+            draw.text((info_x, 99), t["waste_none"], font=f_meta, fill=85)
+    else:
+        doy = today.timetuple().tm_yday
+        diy = 366 if date(today.year, 12, 31).timetuple().tm_yday == 366 else 365
+        draw.text((info_x, 100), t["day_of"].format(d=doy, t=diy, l=diy - doy), font=f_meta, fill=85)
+
     draw.line((pad, 142, width - pad, 142), fill=180, width=2)
+    draw.text((pad, 154), t["next_7d"] if has_waste_cfg else t["next_7d_no_waste"], font=f_sec, fill=70)
 
-    draw.text((pad, 154), t["this_week"], font=f_sec, fill=70)
     for i in range(7):
-        d = monday + timedelta(days=i)
+        d = today + timedelta(days=i)
+        wd_idx = d.weekday()
         y1 = 184 + i * 60
         y2 = y1 + 52
-        is_today, is_past, is_we = (d == today), (d < today), (i >= 5)
+        is_today, is_we = (i == 0), (wd_idx >= 5)
+        hol_name = hols.get(d, "")
+        waste_list = waste_by_date.get(d, [])
+
         if is_today:
             draw.rounded_rectangle((pad, y1, width - pad, y2), radius=10, fill=0, outline=0, width=2)
             fg_m, fg_s = 255, 230
         elif is_we:
             draw.rounded_rectangle((pad, y1, width - pad, y2), radius=10, fill=236, outline=150, width=1)
-            fg_m, fg_s = (95, 110) if is_past else (0, 55)
+            fg_m, fg_s = 0, 55
         else:
             draw.rounded_rectangle((pad, y1, width - pad, y2), radius=10, fill=252, outline=190, width=1)
-            fg_m, fg_s = (115, 130) if is_past else (0, 70)
+            fg_m, fg_s = 0, 70
 
-        draw.text((pad + 16, y1 + 10), t["wd_short"][i], font=f_wd, fill=fg_m)
-        draw.text((pad + 84, y1 + 8), f"{d.day:02d}.{d.month:02d}.", font=f_day_num, fill=fg_m)
-        draw.text((pad + 198, y1 + 11), t["wd_full"][i], font=f_day_full, fill=fg_s)
+        draw.text((pad + 16, y1 + 10), t["wd_short"][wd_idx], font=f_wd, fill=fg_m)
+        draw.text((pad + 80, y1 + 8), f"{d.day:02d}.{d.month:02d}.", font=f_day_num, fill=fg_m)
+        name_x = pad + 188
+        draw.text((name_x, y1 + 12), t["wd_full"][wd_idx], font=f_day_full, fill=fg_s)
+
+        if not is_today and wd_idx == 0:
+            _, next_kw, _ = d.isocalendar()
+            kw_pill = f"{t['kw']} {next_kw:02d}"
+            kx = name_x + draw.textlength(t["wd_full"][wd_idx], font=f_day_full) + 12
+            kw_pw = draw.textlength(kw_pill, font=f_kw_tag)
+            draw.rounded_rectangle((kx, y1 + 13, kx + kw_pw + 14, y2 - 13), radius=5, fill=225, outline=90, width=1)
+            draw.text((kx + 7, y1 + 15), kw_pill, font=f_kw_tag, fill=0)
 
         rc = width - pad - 14
         if is_today:
             bw = draw.textlength(t["today"], font=f_day_badge)
-            bx1 = rc - bw - 18
+            bx1 = rc - bw - 16
             draw.rounded_rectangle((bx1, y1 + 9, rc, y2 - 9), radius=6, fill=255)
-            draw.text((bx1 + 9, y1 + 14), t["today"], font=f_day_badge, fill=0)
-            rc = bx1 - 12
-        if d in hols:
-            draw.text((rc - draw.textlength(hols[d], font=f_day_full), y1 + 11), hols[d], font=f_day_full, fill=fg_m)
+            draw.text((bx1 + 8, y1 + 14), t["today"], font=f_day_badge, fill=0)
+            rc = bx1 - 10
+        if waste_list:
+            w_txt = " & ".join(waste_list)
+            ww = draw.textlength(w_txt, font=f_day_badge)
+            wx1 = rc - ww - 20
+            if is_today:
+                draw.rounded_rectangle((wx1, y1 + 9, rc, y2 - 9), radius=6, fill=230, outline=255, width=2)
+                draw.text((wx1 + 10, y1 + 14), w_txt, font=f_day_badge, fill=0)
+            else:
+                draw.rounded_rectangle((wx1, y1 + 9, rc, y2 - 9), radius=6, fill=0, outline=0, width=2)
+                draw.text((wx1 + 10, y1 + 14), w_txt, font=f_day_badge, fill=255)
+            rc = wx1 - 12
+        if hol_name:
+            draw.text((rc - draw.textlength(hol_name, font=f_day_full), y1 + 12), hol_name, font=f_day_full, fill=fg_m)
 
     q_y1, q_y2 = 618, 916
     draw.rounded_rectangle((pad, q_y1, width - pad, q_y2), radius=14, fill=244, outline=0, width=2)
@@ -231,7 +309,7 @@ def render_calendar_image(today: date, quote: str, cfg: dict[str, Any]) -> Image
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Render E-Ink weekly calendar + daily AI quote PNG")
+    parser = argparse.ArgumentParser(description="Render E-Ink rolling 7-day calendar + waste + daily AI quote PNG")
     parser.add_argument("-o", "--output", default="output/tolino_calendar.png")
     parser.add_argument("--config", default=None)
     parser.add_argument("--env", default=None)
@@ -243,7 +321,8 @@ def main() -> None:
     tz = ZoneInfo(cfg.get("display", {}).get("timezone", "Europe/Berlin"))
     today = datetime.now(tz).date()
     quote = fetch_daily_quote(today, cfg, env, force_new=args.new_quote)
-    img = render_calendar_image(today, quote, cfg)
+    waste_by_date = fetch_waste_schedule(today, cfg, env)
+    img = render_calendar_image(today, quote, waste_by_date, cfg)
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out, format="PNG", optimize=True)

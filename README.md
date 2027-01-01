@@ -122,5 +122,10 @@ After reboot, the Tolino exposes root ADB on `<tolino-ip>:5555` and keeps the ba
 
 ---
 
+## Related Projects
+- **[`samcux/BSB-LAN`](https://github.com/samcux/BSB-LAN)** ([`README_METERS.md`](https://github.com/samcux/BSB-LAN/blob/master/README_METERS.md)) — ESP32 BSB-LAN fork providing the heating, SML electricity (KAIFA), gas, and water meter data via native Home Assistant MQTT Auto-Discovery (plus 3D-printed sensor mounts).
+
+---
+
 ## License
 MIT – see [LICENSE](LICENSE).

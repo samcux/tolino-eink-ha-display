@@ -20,3 +20,4 @@ boot-patch/*.img
 __pycache__/
 *.pyc
 .venv/
+!3d-stand/*.png

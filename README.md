@@ -14,11 +14,15 @@ Turn an old **Tolino Vision 2** (Android 4.4.2, 6" E-Ink Carta `758×1024`, ~$15
 - **Persistent Root, Wireless ADB (`:5555`) & Self-Healing ADB Watchdog:** Patches your stock `boot.img` so root Wireless ADB survives every reboot, and `boot-patch/install-recovery.sh` automatically restarts `adbd` if a stale/half-open single-client TCP socket ever hangs port `5555`.
 - **3D-Printable Stand (`3d-stand/`):** Support-free parametric OpenSCAD & STL stand with a hidden 90° rear-exit Micro-USB plug cavity.
 
-## Preview
+## Preview (All 6 Full-Screen Views incl. Native Header)
 
-| Weather & 48h Trend | House Climate & Mold Risk | Weekly Calendar & AI Quote |
+| Weather & 48h Trend | House Climate & Mold Risk | Electricity & Phase Load |
 | :---: | :---: | :---: |
-| ![Weather View](docs/images/weather.png) | ![Climate View](docs/images/climate.png) | ![Calendar View](docs/images/calendar.png) |
+| ![Weather View](docs/images/weather.png) | ![Climate View](docs/images/climate.png) | ![Energy View](docs/images/energy.png) |
+
+| Heating & Gas (72h AI) | Network & Guest Wi-Fi QR | 14-Day Calendar & Waste |
+| :---: | :---: | :---: |
+| ![Heating View](docs/images/heating.png) | ![Network View](docs/images/network.png) | ![Calendar View](docs/images/calendar.png) |
 
 ### 3D-Printable Mounts (Hidden 90° Micro-USB Plug)
 

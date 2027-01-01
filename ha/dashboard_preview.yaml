@@ -1,5 +1,5 @@
 # Paste this section into any Home Assistant Sections dashboard
-# to preview all 3 E-Ink views side-by-side (click any image to open 100% full size).
+# to preview all 6 E-Ink views side-by-side (click any image to open 100% full size).
 
 type: grid
 column_span: 3
@@ -25,8 +25,32 @@ cards:
     grid_options:
       columns: 12
   - type: picture
+    image: /local/tolino_energy.png
+    alt_text: Tolino Electricity & Energy
+    tap_action:
+      action: url
+      url_path: /local/tolino_energy.png
+    grid_options:
+      columns: 12
+  - type: picture
+    image: /local/tolino_heating.png
+    alt_text: Tolino Heating & Gas
+    tap_action:
+      action: url
+      url_path: /local/tolino_heating.png
+    grid_options:
+      columns: 12
+  - type: picture
+    image: /local/tolino_network.png
+    alt_text: Tolino Network & Guest Wi-Fi
+    tap_action:
+      action: url
+      url_path: /local/tolino_network.png
+    grid_options:
+      columns: 12
+  - type: picture
     image: /local/tolino_calendar.png
-    alt_text: Tolino Weekly Calendar
+    alt_text: Tolino 14-Day Calendar & Waste
     tap_action:
       action: url
       url_path: /local/tolino_calendar.png

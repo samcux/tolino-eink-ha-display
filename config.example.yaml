@@ -59,6 +59,7 @@ calendar:
 
 ai:
   # Optional Home Assistant AI Task entity (e.g. Google AI Task / OpenAI / Ollama).
-  # Leave empty ("") to disable AI summaries/quotes and use built-in deterministic fallbacks.
+  # Leave empty ("") to disable AI summaries and use built-in deterministic fallbacks.
   task_entity: "ai_task.google_ai_task"
   climate_cache_seconds: 3600     # Refresh AI climate summary hourly (or immediately on status change)
+  climate_history_entity: ""      # Optional input_text.* helper to store AI summary history in HA

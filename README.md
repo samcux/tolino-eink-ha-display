@@ -3,12 +3,15 @@
 Turn an old **Tolino Vision 2** (Android 4.4.2, 6" E-Ink Carta `758×1024`, ~$15–25 second-hand) into a silent, crisp, **0.7 W** always-on Home Assistant dashboard with:
 
 - **Split-screen architecture:** Native Android header (`88 px`) renders the date, a vector battery icon (with charge bolt), and a **live 1-minute clock** locally via `ACTION_TIME_TICK` (zero server traffic, no full-screen flash).
-- **3 rotating E-Ink views (5-minute cycle, tap to switch):**
-  1. **Weather & 48h Trend** (`:00 / :15 / :30 / :45`) – Outdoor sensor + trend arrow, wind compass, pressure, sunrise/sunset, `-24h history | NOW | +24h forecast` chart, 3-day forecast, and 6-room indoor climate.
-  2. **House Climate & Mold Risk** (`:05 / :20 / :35 / :50`) – Dew-point gap, indoor vs. outdoor absolute humidity (`Δ Abs.`), ventilation hints, an objective **living-room 3-day average** (excluding cold spots), and a **smart Home Assistant AI summary** (`ai_task`) that only fires on alerts or noticeable room temperature/humidity shifts (0 tokens when everything is normal, cold spots omitted unless flagged).
-  3. **Rolling 7-Day Calendar, Waste Pickups & Daily AI Quote** (`:10 / :25 / :40 / :55`) – Large ISO week number, rolling Today + 6-day preview (with next-week `KW`/`W` badge), optional Home Assistant `waste_collection_schedule` pickup badges, holidays, and a daily dry/sarcastic quote generated via Home Assistant `ai_task`.
+- **6 rotating E-Ink views (5-minute steps, 30-minute cycle, tap to switch + manual tap counter in HA):**
+  1. **Weather & 48h Trend** (`:00 / :30`) – Outdoor sensor + trend arrow, wind compass, pressure, sunrise/sunset, `-24h history | NOW | +24h forecast` chart, 3-day forecast, and 6-room indoor climate.
+  2. **House Climate & Mold Risk** (`:05 / :35`) – Dew-point gap, indoor vs. outdoor absolute humidity (`Δ Abs.`), ventilation hints, an objective **living-room 3-day average** (excluding cold spots), and a **smart Home Assistant AI summary** (`ai_task`) with AI timestamp & optional `input_text` history (0 tokens when everything is normal, cold spots omitted unless flagged).
+  3. **Electricity & Energy** (`:10 / :40`) – Live total power, base-load share, 24h peak, monthly cost projection vs. installment, visual `L1/L2/L3` phase current bars (`A` + `%`), 24h Watt curve, and 7-day `kWh` bars.
+  4. **Heating & Gas** (`:15 / :45`) – Boiler/burner live status (BSB-LAN), KPI cards (gas today `m³`/`kWh`/`€`, burner starts & avg runtime, flow/return temp with decimals, DHW & pressure), stacked 24h boiler/return & modulation charts, paired 7-day gas + outdoor-temp bars, and a daily 72h AI evaluation with self-tagged HA `input_text` history.
+  5. **Network & Guest Wi-Fi** (`:20 / :50`) – Scannable **Guest Wi-Fi QR code**, live non-IoT Wi-Fi client list (AP, channel, signal), and 24h **OpenObserve** AI analysis (802.11r FT vs. full roaming count, AP/channel transitions, auth failures, guest logins, DFS radar events) with 72h HA `input_text` history.
+  6. **14-Day Calendar & Waste Pickups** (`:25 / :55`) – Large ISO week number, rolling 14-day (2-week) preview with Monday `KW`/`W` badges, holidays, and optional Home Assistant `waste_collection_schedule` pickup badges (0 AI tokens).
 - **Hardware Battery Protection (~0.7 W USB Power-Path Bypass):** A tiny root daemon toggles the Ricoh RC5T619 PMIC (`/sys/bus/i2c/devices/2-0032/chgctl1`) between `0x20` (stop charging at `≥ 50%`) and `0x23` (resume at `≤ 40%`). When set to `0x20`, the PMIC powers the device directly from USB while keeping the Li-Po battery safely parked at ~50% with zero discharge cycles!
-- **Persistent Root & Wireless ADB (`:5555`):** Patches your stock `boot.img` so root Wireless ADB survives every reboot.
+- **Persistent Root, Wireless ADB (`:5555`) & Self-Healing ADB Watchdog:** Patches your stock `boot.img` so root Wireless ADB survives every reboot, and `boot-patch/install-recovery.sh` automatically restarts `adbd` if a stale/half-open single-client TCP socket ever hangs port `5555`.
 - **3D-Printable Stand (`3d-stand/`):** Support-free parametric OpenSCAD & STL stand with a hidden 90° rear-exit Micro-USB plug cavity.
 
 ## Preview
@@ -40,8 +43,9 @@ Turn an old **Tolino Vision 2** (Android 4.4.2, 6" E-Ink Carta `758×1024`, ~$15
 │   ├── AndroidManifest.xml
 │   ├── build.sh                 # Zero-Gradle build script (javac + dx + aapt + apksigner)
 │   └── src/com/tolino/einkdisplay/
-├── boot-patch/                  # Stock boot.img patcher (Root ADB + Wireless ADB + 40-50% Bypass)
+├── boot-patch/                  # Stock boot.img patcher (Root ADB + Wireless ADB + 40-50% Bypass + Watchdog)
 │   ├── charge_limit.sh
+│   ├── install-recovery.sh      # Optional persistent /system/etc/install-recovery.sh ADB watchdog
 │   └── patch_boot.sh
 ├── ha/
 │   ├── webhook_automation.yaml  # Receives Tolino battery/PMIC telemetry -> MQTT

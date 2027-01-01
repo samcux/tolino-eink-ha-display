@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -49,12 +50,18 @@ import java.util.TimeZone;
 public class MainActivity extends Activity {
     public static final String WEATHER_URL = "__HA_BASE_URL__/local/tolino_weather.png";
     public static final String CLIMATE_URL = "__HA_BASE_URL__/local/tolino_climate.png";
+    public static final String ENERGY_URL = "__HA_BASE_URL__/local/tolino_energy.png";
+    public static final String HEATING_URL = "__HA_BASE_URL__/local/tolino_heating.png";
+    public static final String NETWORK_URL = "__HA_BASE_URL__/local/tolino_network.png";
     public static final String CALENDAR_URL = "__HA_BASE_URL__/local/tolino_calendar.png";
     public static final String WEBHOOK_URL = "__HA_BASE_URL__/api/webhook/tolino_vision_2_status";
     public static final String ACTION_REFRESH = "com.tolino.einkdisplay.ACTION_REFRESH";
 
-    // Current view index: 0 = weather (:00/:15/:30/:45), 1 = climate (:05/:20/:35/:50), 2 = calendar (:10/:25/:40/:55)
+    // Current view index (30-min cycle, 5 min each):
+    // 0=weather (:00/:30), 1=climate (:05/:35), 2=energy (:10/:40),
+    // 3=heating (:15/:45), 4=network (:20/:50), 5=calendar (:25/:55)
     private volatile int currentView = 0;
+    private volatile int tapCount = 0;
 
     private static final String[] WEEKDAYS_DE = {
         "", "Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"
@@ -161,8 +168,11 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 updateClock();
-                // Tap rotates immediately: Weather -> Climate -> Calendar -> Weather
-                currentView = (currentView + 1) % 3;
+                tapCount++;
+                getSharedPreferences("tolino_prefs", MODE_PRIVATE)
+                    .edit().putInt("tap_count", tapCount).apply();
+                // Tap rotates immediately across all 6 views
+                currentView = (currentView + 1) % 6;
                 fetchAndDisplay(currentView);
             }
         });
@@ -170,6 +180,7 @@ public class MainActivity extends Activity {
 
         setContentView(root);
 
+        tapCount = getSharedPreferences("tolino_prefs", MODE_PRIVATE).getInt("tap_count", 0);
         applyImmersiveMode();
         updateClock();
         currentView = getViewSlotNow();
@@ -260,11 +271,8 @@ public class MainActivity extends Activity {
 
     public static int getViewSlotNow() {
         Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("Europe/Berlin"), Locale.GERMANY);
-        int minInQuarter = cal.get(Calendar.MINUTE) % 15;
-        // :00..:04 -> 0 (Weather), :05..:09 -> 1 (Climate), :10..:14 -> 2 (Calendar)
-        if (minInQuarter < 5) return 0;
-        if (minInQuarter < 10) return 1;
-        return 2;
+        // Clean 30-min cycle (5 min per view): 0=Weather, 1=Climate, 2=Energy, 3=Heating, 4=Network, 5=Calendar
+        return (cal.get(Calendar.MINUTE) % 30) / 5;
     }
 
     public static void scheduleNextRefresh(Context ctx) {
@@ -291,13 +299,19 @@ public class MainActivity extends Activity {
 
     private File getCacheFile(int viewIdx) {
         String name = (viewIdx == 0) ? "weather_cache.png"
-                : (viewIdx == 1) ? "climate_cache.png" : "calendar_cache.png";
+                : (viewIdx == 1) ? "climate_cache.png"
+                : (viewIdx == 2) ? "energy_cache.png"
+                : (viewIdx == 3) ? "heating_cache.png"
+                : (viewIdx == 4) ? "network_cache.png" : "calendar_cache.png";
         return new File(getFilesDir(), name);
     }
 
     private String getUrlForView(int viewIdx) {
         if (viewIdx == 1) return CLIMATE_URL;
-        if (viewIdx == 2) return CALENDAR_URL;
+        if (viewIdx == 2) return ENERGY_URL;
+        if (viewIdx == 3) return HEATING_URL;
+        if (viewIdx == 4) return NETWORK_URL;
+        if (viewIdx == 5) return CALENDAR_URL;
         return WEATHER_URL;
     }
 
@@ -394,7 +408,7 @@ public class MainActivity extends Activity {
             }
             String chgctl = readLineQuietly("/sys/bus/i2c/devices/2-0032/chgctl1", "unknown");
             String json = "{\"battery\":" + pct + ",\"charging\":" + (charging ? "true" : "false")
-                    + ",\"chgctl1\":\"" + chgctl + "\"}";
+                    + ",\"chgctl1\":\"" + chgctl + "\",\"taps\":" + tapCount + "}";
 
             URL url = new URL(WEBHOOK_URL);
             conn = (HttpURLConnection) url.openConnection();

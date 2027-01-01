@@ -173,8 +173,8 @@ def fetch_climate_data(cfg: dict[str, Any], env: dict[str, str]) -> dict[str, An
     }
 
 
-def fetch_ai_summary(data: dict[str, Any], cfg: dict[str, Any], env: dict[str, str], force_new: bool = False) -> tuple[str, bool]:
-    """Return (summary_text, used_ai).
+def fetch_ai_summary(data: dict[str, Any], cfg: dict[str, Any], env: dict[str, str], force_new: bool = False) -> tuple[str, bool, float | None]:
+    """Return (summary_text, used_ai, ai_timestamp).
 
     Skips calling HA ai_task completely when all cold spots & living rooms are OK
     and living-room temperature/humidity are within normal baseline bounds.
@@ -182,6 +182,7 @@ def fetch_ai_summary(data: dict[str, Any], cfg: dict[str, Any], env: dict[str, s
     ai_cfg = cfg.get("ai", {})
     ccfg = cfg.get("climate", {})
     task_eid = ai_cfg.get("task_entity", "")
+    hist_eid = ai_cfg.get("climate_history_entity", "")
     ttl = int(ai_cfg.get("climate_cache_seconds", 3600))
     lang = cfg.get("display", {}).get("language", "de")
     t_str = STRINGS.get(lang, STRINGS["en"])
@@ -207,7 +208,7 @@ def fetch_ai_summary(data: dict[str, Any], cfg: dict[str, Any], env: dict[str, s
     has_temp_shift = has_avg_shift or bool(shifted_rooms)
 
     if not has_alert and not has_temp_shift:
-        return (t_str["all_normal"].format(d=days), False)
+        return (t_str["all_normal"].format(d=days), False, None)
 
     shift_bucket = round(avg_dt * 2) / 2 if avg_dt is not None else 0.0
     sig = (
@@ -220,7 +221,7 @@ def fetch_ai_summary(data: dict[str, Any], cfg: dict[str, Any], env: dict[str, s
         try:
             cached = json.loads(AI_CACHE_PATH.read_text(encoding="utf-8"))
             if cached.get("sig") == sig and (now_ts - float(cached.get("ts", 0))) < ttl and cached.get("summary"):
-                return (str(cached["summary"]), True)
+                return (str(cached["summary"]), True, float(cached.get("ts") or now_ts))
         except Exception:
             pass
 
@@ -291,12 +292,20 @@ def fetch_ai_summary(data: dict[str, Any], cfg: dict[str, Any], env: dict[str, s
         else:
             summary = f"Elevated humidity at {', '.join(bad[:2])} – short cross-ventilation recommended." if bad else f"Living rooms average {avg_dt:+.1f} K vs. {days}-day mean."
 
+    if hist_eid:
+        try:
+            ha_request(env["HA_URL"], env["HA_TOKEN"], "/api/services/input_text/set_value", {
+                "entity_id": hist_eid, "value": summary[:255],
+            })
+        except Exception:
+            pass
+
     AI_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     AI_CACHE_PATH.write_text(json.dumps({"ts": now_ts, "sig": sig, "summary": summary}, ensure_ascii=False, indent=2), encoding="utf-8")
-    return (summary, True)
+    return (summary, True, now_ts)
 
 
-def render_climate_image(data: dict[str, Any], summary: str, cfg: dict[str, Any], used_ai: bool = True) -> Image.Image:
+def render_climate_image(data: dict[str, Any], summary: str, cfg: dict[str, Any], used_ai: bool = True, ai_ts: float | None = None) -> Image.Image:
     dcfg = cfg.get("display", {})
     width, height = int(dcfg.get("width", 758)), int(dcfg.get("height", 936))
     lang = dcfg.get("language", "de")
@@ -386,6 +395,10 @@ def render_climate_image(data: dict[str, Any], summary: str, cfg: dict[str, Any]
     draw.rounded_rectangle((pad, ai_y1, width - pad, ai_y2), radius=14, fill=244, outline=0, width=2)
     sec_lbl = (t["ai_title"] if used_ai else t["no_ai_title"]).format(d=days)
     draw.text((pad + 20, ai_y1 + 14), sec_lbl, font=f_sec, fill=70)
+    if used_ai and ai_ts is not None:
+        tz = ZoneInfo(dcfg.get("timezone", "Europe/Berlin"))
+        ai_lbl = f"{'KI' if lang == 'de' else 'AI'}: {datetime.fromtimestamp(ai_ts, tz=tz).strftime('%d.%m. %H:%M')}"
+        draw.text((width - pad - 20 - draw.textlength(ai_lbl, font=f_ts), ai_y1 + 14), ai_lbl, font=f_ts, fill=85)
 
     if data.get("living_t_now") is not None:
         stat_txt = (
@@ -430,8 +443,8 @@ def main() -> None:
     cfg = load_config(args.config)
     env = load_env(args.env)
     data = fetch_climate_data(cfg, env)
-    summary, used_ai = fetch_ai_summary(data, cfg, env, force_new=args.new_ai)
-    img = render_climate_image(data, summary, cfg, used_ai=used_ai)
+    summary, used_ai, ai_ts = fetch_ai_summary(data, cfg, env, force_new=args.new_ai)
+    img = render_climate_image(data, summary, cfg, used_ai=used_ai, ai_ts=ai_ts)
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out, format="PNG", optimize=True)
